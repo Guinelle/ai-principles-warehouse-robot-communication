@@ -37,6 +37,16 @@ class ResourceProtocolTest(unittest.TestCase):
         self.assertEqual(self.resource.decide(1000, [self.message(Kind.REQUEST, "B", "b1")]), [])
         self.assertEqual(self.resource.active.vehicle, "A")
 
+    def test_earlier_release_cannot_clear_new_grant_for_same_vehicle(self):
+        old = self.message(Kind.RELEASE, "A", "a1", "g1")
+        self.resource.decide(1, [self.message(Kind.REQUEST, "A", "a1")])
+        self.resource.decide(2, [old])
+        self.resource.decide(3, [self.message(Kind.REQUEST, "A", "a2")])
+        replies = self.resource.decide(4, [old, self.message(Kind.RELEASE, "A", "a2", "g1")])
+        self.assertEqual([(reply.message.kind, reply.message.request) for reply in replies], [(Kind.ACK, "a1")])
+        self.assertEqual(self.resource.active.request, "a2")
+        self.assertEqual(self.resource.active.identifier, "g2")
+
 
 class VehicleProtocolTest(unittest.TestCase):
     def setUp(self):

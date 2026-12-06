@@ -20,18 +20,53 @@ class Observation:
 STOP = (0.0, 0.0)
 
 
+@dataclass(frozen=True)
+class Order:
+    identifier: str
+    release_step: int
+    direction: int
+    approach: tuple | None
+    route: tuple
+
+    @classmethod
+    def from_spec(cls, name, spec):
+        approach = spec.get("approach")
+        return cls(f"order-{name}", spec["start_step"], spec["direction"],
+                   tuple(approach) if approach is not None else None,
+                   tuple(map(tuple, spec["route"])))
+
+
 class VehicleAgent:
-    def __init__(self, name, spec, epoch, policy, period, retry, max_attempts):
+    def __init__(self, name, spec, epoch, policy, period, retry, max_attempts, *, orders=None):
         self.name = name
-        self.spec = spec
         self.epoch = epoch
         self.policy = policy
         self.period = period
         self.retry = retry
         self.max_attempts = max_attempts
+        self.orders = iter(orders if orders is not None else (Order.from_spec(name, spec),))
+        self.order = None
+        self.order_count = 0
+        self.phase = "idle"
+        self.request = self.grant = ""
+        self.events = []
+        self.next_order()
+
+    @property
+    def task(self):
+        return self.order.identifier if self.order is not None else ""
+
+    @property
+    def direction(self):
+        return self.order.direction if self.order is not None else 0
+
+    def next_order(self):
+        self.order = next(self.orders, None)
+        if self.order is None:
+            return
+        self.order_count += 1
         self.phase = "ready"
-        self.task = f"order-{name}"
-        self.request = f"{name}-1" if spec["direction"] else ""
+        self.request = f"{self.name}-{self.order_count}" if self.direction else ""
         self.grant = ""
         self.released = False
         self.acknowledged = False
@@ -44,7 +79,6 @@ class VehicleAgent:
         self.release_attempts = 0
         self.timeout_reported = set()
         self.waypoint = 0
-        self.events = []
 
     def event(self, label, obs, next_phase=None):
         next_phase = next_phase or self.phase
@@ -112,13 +146,19 @@ class VehicleAgent:
 
     def decide(self, step, obs, inbox):
         outbox = []
+        if self.order is None:
+            return STOP, outbox
         self.consume(obs, inbox)
+        if self.phase == "delivered" and (not self.request or self.acknowledged):
+            self.next_order()
+            if self.order is None:
+                return STOP, outbox
         if self.phase == "ready":
-            if step < self.spec["start_step"]:
+            if step < self.order.release_step:
                 return STOP, outbox
             self.event("order_started", obs, "approach" if self.request else "bypass")
         if self.phase == "approach":
-            target = self.spec["approach"]
+            target = self.order.approach
             if not self.at(target, obs):
                 return self.track(target, obs), outbox
             self.wait_since = step
@@ -143,7 +183,7 @@ class VehicleAgent:
             else:
                 self.record_timeout("release_timeout", obs)
 
-        route = self.spec["route"]
+        route = self.order.route
         if self.waypoint < len(route) and self.at(route[self.waypoint], obs):
             self.waypoint += 1
             if self.waypoint == len(route):

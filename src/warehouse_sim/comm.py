@@ -22,6 +22,14 @@ class CommBus:
         self.held_until = None
         self.dropped_grant = False
         self.delivery_id = 0
+        self.link_loss = profile.get("loss", 0.0)
+        self.link_duplicate = profile.get("duplicate", 0.0)
+        self.link_jitter = profile.get("jitter_steps", 0)
+        self.link_delay = settings["delay_steps"] + profile.get("extra_delay_steps", 0)
+        if self.link_delay < 1 or self.link_jitter < 0:
+            raise ValueError("Link delay must be at least one decision step and jitter cannot be negative")
+        if not 0 <= self.link_loss <= 1 or not 0 <= self.link_duplicate <= 1:
+            raise ValueError("Link loss and duplication must be probabilities")
 
     def send(self, step, outbound, positions):
         draft, dest = outbound.message, outbound.destination
@@ -48,13 +56,16 @@ class CommBus:
         if not global_range and dist(positions[packet.sender], positions[receiver]) > self.settings["range_m"]:
             self.deliveries.append({**row, "dropped_reason": "out_of_range"})
             return
-        key = (packet.sender, receiver, packet.kind, packet.request)
-        self.link_attempts[key] += 1
-        entropy = repr((self.seed, key, self.link_attempts[key])).encode()
-        random = Random(int.from_bytes(blake2b(entropy, digest_size=8).digest(), "big"))
-        lost = random.random() < self.profile.get("loss", 0.0)
-        duplicate = random.random() < self.profile.get("duplicate", 0.0)
-        due = step + self.settings["delay_steps"] + random.randint(0, self.profile.get("jitter_steps", 0))
+        due = step + self.link_delay
+        lost = duplicate = False
+        if self.link_loss or self.link_duplicate or self.link_jitter:
+            key = (packet.sender, receiver, packet.kind, packet.request)
+            self.link_attempts[key] += 1
+            entropy = repr((self.seed, key, self.link_attempts[key])).encode()
+            random = Random(int.from_bytes(blake2b(entropy, digest_size=8).digest(), "big"))
+            lost = random.random() < self.link_loss
+            duplicate = random.random() < self.link_duplicate
+            due += random.randint(0, self.link_jitter)
         if packet.kind == Kind.GRANT and receiver == "B":
             if self.profile.get("block_b_grant"):
                 self.deliveries.append({**row, "dropped_reason": "injected_blackout"})
@@ -71,25 +82,24 @@ class CommBus:
         if lost:
             self.deliveries.append({**row, "dropped_reason": "link_loss"})
             return
-        heappush(self.queue, (due, self.delivery_id, payload, row))
+        relevant = packet.kind != Kind.REQUEST or receiver == "C1"
+        heappush(self.queue, (due, self.delivery_id, payload, row, relevant))
         if duplicate:
             self.delivery_id += 1
-            heappush(self.queue, (due + 1, self.delivery_id, payload, {**row, "copy": 2}))
+            heappush(self.queue, (due + 1, self.delivery_id, payload, {**row, "copy": 2}, relevant))
 
     def deliver(self, step):
         inboxes = defaultdict(list)
         while self.queue and self.queue[0][0] <= step:
-            _, _, payload, row = heappop(self.queue)
-            msg = Message.decode(payload)
+            _, _, payload, row, relevant = heappop(self.queue)
             receiver = row["receiver"]
-            relevant = msg.kind != Kind.REQUEST or receiver == "C1"
             self.deliveries.append({
                 **row, "delivered_step": step, "disposition": "protocol" if relevant else "irrelevant",
             })
             if relevant:
-                inboxes[receiver].append(msg)
+                inboxes[receiver].append(Message.decode(payload))
         return inboxes
 
     def finish(self):
-        for _, _, _, row in sorted(self.queue):
+        for _, _, _, row, _ in sorted(self.queue):
             self.deliveries.append({**row, "dropped_reason": "run_ended"})

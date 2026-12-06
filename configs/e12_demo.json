@@ -1,0 +1,14 @@
+{
+  "model": "assets/warehouse.xml",
+  "decision_substeps": 10,
+  "duration_steps": 240,
+  "seed": 11,
+  "link": {"range_m": 7.5, "delay_steps": 1, "header_bytes": 8},
+  "observation_range_m": 1.35,
+  "report_ttl_steps": 90,
+  "blocker": {"center": [0, 2.45, 0.22], "half_size": [0.30, 0.43, 0.22]},
+  "agents": {"A": {"start": [1.30, 2.45], "direction": 0}, "B": {"start": [-4.65, 2.45], "direction": 0}},
+  "branch": [-2.85, 2.45],
+  "probe": [-0.90, 2.45],
+  "detour": [[-2.85, 4.10], [3.35, 4.10], [3.35, 2.45], [4.65, 2.45]]
+}

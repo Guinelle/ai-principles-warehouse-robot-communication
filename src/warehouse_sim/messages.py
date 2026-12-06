@@ -10,6 +10,7 @@ class Kind(StrEnum):
     GRANT = "GRANT"
     RELEASE = "RELEASE"
     ACK = "RELEASE_ACK"
+    ROAD_BLOCKED = "ROAD_BLOCKED"
 
 
 @dataclass(frozen=True)

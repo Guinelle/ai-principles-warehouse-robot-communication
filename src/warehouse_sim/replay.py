@@ -21,6 +21,8 @@ STATE = {
     "ready": "Ready", "approach": "To entry", "waiting": "Waiting for grant",
     "authorized": "Granted / merging", "crossing": "In C1", "departing": "C1 cleared",
     "bypass": "On bypass", "delivered": "Delivered",
+    "observing": "Observing E12", "to_branch": "Approaching junction", "probing": "Checking E12",
+    "backtracking": "Returning to junction", "detour": "On alternate route",
 }
 
 
@@ -32,15 +34,20 @@ def rows(path):
 class RecordedRun:
     def __init__(self, directory):
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("fleet"):
+            raise ValueError("Comparison video accepts the three-vehicle C1 demonstrator and E12")
         self.case = manifest["case_id"]
+        self.scenario = manifest.get("scenario", "C1")
         self.dt = manifest["decision_dt_s"]
-        hold = manifest["profile"].get("hold_b_grant_steps", 0)
+        hold = manifest.get("profile", {}).get("hold_b_grant_steps", 0)
         self.title = f"B GRANT DELAY  /  +{hold * self.dt:.1f} s" if hold else self.case.upper()
-        model_path = ROOT / manifest["model"]
+        model_path = directory / manifest["model_file"] if "model_file" in manifest else ROOT / manifest["model"]
         expected_hash = manifest.get("model_sha256")
         if expected_hash and sha256(model_path.read_bytes()).hexdigest() != expected_hash:
             raise ValueError(f"MJCF has changed since recording {directory}")
         self.backend = Backend(model_path, manifest["agents"])
+        if self.scenario == "E12":
+            self.title = "A SHARES BLOCKAGE" if self.case == "shared" else "LOCAL OBSERVATION ONLY"
         self.poses = defaultdict(dict)
         for row in rows(directory / "trajectory.csv"):
             self.poses[int(row["decision_step"])][row["agent"]] = row
@@ -100,15 +107,21 @@ def paint_panel(canvas, run, renderer, step, origin, title, accent, fonts):
     for name, row in frames.items():
         px, py = run.project((float(row["x"]), float(row["y"]), 0.46))
         badge(draw, x + px, base_y + py, name, COLORS[name], small)
-    radio_x, radio_y = run.project((0.0, -0.58, 0.92))
-    badge(draw, x + radio_x, base_y + radio_y, "C1", COLORS["C1"], small)
-    for index, name in enumerate(("A", "B", "C")):
+    if run.scenario == "E12":
+        obstacle = run.backend.model.geom("e12_blocker").pos
+        ox, oy = run.project((float(obstacle[0]), float(obstacle[1]), 1.05))
+        badge(draw, x + ox, base_y + oy, "E12 BLOCKED", COLORS["B"], small)
+    else:
+        radio_x, radio_y = run.project((0.0, -0.58, 0.92))
+        badge(draw, x + radio_x, base_y + radio_y, "C1", COLORS["C1"], small)
+    for index, name in enumerate(frames):
         dx = x + 16 + index * 223
         draw.text((dx, y + 416), name, font=label, fill=COLORS[name])
         draw.text((dx + 23, y + 419), STATE[frames[name]["state"]], font=small, fill=WHITE)
     draw.line((x + 16, y + 445, x + PANEL_WIDTH - 16, y + 445), fill="#314151")
     most_recent = next((event for event in reversed(run.events) if event[0] <= step), None)
-    draw.text((x + 16, y + 459), "LAST CONTROL DELIVERY", font=small, fill=DIM)
+    caption = "LAST ROAD REPORT" if run.scenario == "E12" else "LAST CONTROL DELIVERY"
+    draw.text((x + 16, y + 459), caption, font=small, fill=DIM)
     if most_recent:
         sent, kind, sender, receiver = most_recent
         name = f"{sent * run.dt:5.1f} s   {sender} > {receiver}   {kind}"
@@ -117,14 +130,25 @@ def paint_panel(canvas, run, renderer, step, origin, title, accent, fonts):
 
 def render_comparison(left_path, right_path, output):
     left, right = (RecordedRun(path) for path in (left_path, right_path))
-    if left.dt != right.dt:
-        raise ValueError("Both traces must use the same decision timestep")
+    if left.dt != right.dt or left.scenario != right.scenario:
+        raise ValueError("Both traces must use the same scenario and decision timestep")
     output.parent.mkdir(exist_ok=True, parents=True)
     video = write_frames(str(output.resolve()), (WIDTH, HEIGHT), fps=1 / left.dt,
                          codec="libx264", quality=7, pix_fmt_out="yuv420p",
                          macro_block_size=2, ffmpeg_log_level="error", output_params=["-movflags", "+faststart"])
     fonts = tuple(ImageFont.load_default(size=size) for size in (28, 19, 15))
-    comparison_step = round((float(left.summary["b_grant_s"] or "0") + 0.9) / left.dt)
+    if left.scenario == "E12":
+        comparison_step = round((max(float(run.summary["rerouted_s"] or "0") for run in (left, right)) + .6) / left.dt)
+        heading = "WAREHOUSE E12"
+        subtitle = "Blocked road   /   Recorded MuJoCo trajectory"
+        footer = "A observes the obstruction   /   B carries the same order in both runs"
+        note = "Upper lane is the alternate route"
+    else:
+        comparison_step = round((float(left.summary["b_grant_s"] or "0") + 0.9) / left.dt)
+        heading = "WAREHOUSE C1"
+        subtitle = "Narrow-lane handoff   /   Recorded MuJoCo trajectory"
+        footer = "A and B share C1   /   C carries an independent order on the bypass"
+        note = "Yellow bars mark C1 boundaries"
     colors = ("#7fdcca", "#ffc078")
     video.send(None)
     try:
@@ -135,17 +159,14 @@ def render_comparison(left_path, right_path, output):
             for step in range(max(left.last_step, right.last_step) + 1):
                 canvas = Image.new("RGB", (WIDTH, HEIGHT), BG)
                 draw = ImageDraw.Draw(canvas)
-                draw.text((24, 15), "WAREHOUSE C1", font=fonts[0], fill=WHITE)
-                draw.text((24, 54), "Narrow-lane handoff   /   Recorded MuJoCo trajectory",
-                          font=fonts[2], fill=DIM)
+                draw.text((24, 15), heading, font=fonts[0], fill=WHITE)
+                draw.text((24, 54), subtitle, font=fonts[2], fill=DIM)
                 draw.text((WIDTH - 24, 31), f"{step * left.dt:05.1f} s",
                           anchor="ra", font=fonts[0], fill=WHITE)
                 paint_panel(canvas, left, left_renderer, step, (24, 86), left.title, colors[0], fonts)
                 paint_panel(canvas, right, right_renderer, step, (728, 86), right.title, colors[1], fonts)
-                draw.text((24, 585), "A and B share C1   /   C carries an independent order on the bypass",
-                          font=fonts[2], fill=DIM)
-                draw.text((WIDTH - 24, 585), "Yellow bars mark C1 boundaries",
-                          anchor="ra", font=fonts[2], fill=DIM)
+                draw.text((24, 585), footer, font=fonts[2], fill=DIM)
+                draw.text((WIDTH - 24, 585), note, anchor="ra", font=fonts[2], fill=DIM)
                 video.send(canvas.tobytes())
                 if step == comparison_step:
                     canvas.save(output.with_suffix(".png"))

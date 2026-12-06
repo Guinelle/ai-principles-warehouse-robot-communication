@@ -1,10 +1,13 @@
 """Command line entry points for experiments and replay."""
 
 from argparse import ArgumentParser
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from time import sleep
+import json
 
-from .runner import DEFAULT_CONFIG, RunSpec, collect_runs, load_config, simulate
+from .fleet import FleetCase
+from .runner import DEFAULT_CONFIG, RunSpec, collect_runs, load_config, simulate, write_csv
 
 DEMO_CASES = {
     "normal": {},
@@ -39,9 +42,50 @@ class LiveViewer:
 
 
 def display(row):
+    situation = (f"  B entering={row['b_enter_s']}" if row["b_enter_s"] is not None
+                 else f"  backlog={row['backlog']}")
     print(f"{row['run_id']:22} orders={row['completed_orders']}/{row['released_orders']}"
-          f"  bits={row['sent_bits']:7}  C irrelevant={row['c_irrelevant_received']:3}"
-          f"  B entering={row['b_enter_s']}  safety={'PASS' if row['safety_pass'] else 'FAIL'}")
+          f"  bits={row['sent_bits']:7}{situation}"
+          f"  safety={'PASS' if row['safety_pass'] else 'FAIL'}", flush=True)
+
+
+def fleet_batch(args, parser):
+    settings = json.loads(args.config.read_text(encoding="utf-8"))
+    cases = args.case or list(settings["cases"])
+    if args.workers < 1 or not cases or any(name not in settings["cases"] for name in cases):
+        parser.error("Fleet cases must be defined in the config and --workers must be positive")
+    periods = dict.fromkeys(settings["periods"])
+    seeds = dict.fromkeys(args.seed or settings["seeds"])
+    if not seeds or any(period < 1 for period in periods):
+        parser.error("A fleet batch needs at least one seed and positive broadcast periods")
+    config = load_config(args.config.parent / settings["base_config"])
+    config.update(duration_steps=settings["duration_steps"], fleet=settings)
+    strategies = [("F", 1), *(("P", period) for period in periods), ("E", 1), ("U", 1)]
+    jobs = []
+    for name in dict.fromkeys(cases):
+        case = settings["cases"][name]
+        fleet = FleetCase(name, case["vehicles"], case["release_period_steps"], settings["release_jitter_steps"])
+        for seed in seeds:
+            for policy, period in strategies:
+                if args.policy is None or args.policy == policy:
+                    jobs.append((RunSpec(name, policy, seed, period, case.get("profile", {})), fleet))
+    runs = []
+    if args.workers == 1:
+        for spec, fleet in jobs:
+            row = simulate(config, spec, args.out / spec.identifier, fleet=fleet, trace=args.trace)
+            runs.append(row)
+            display(row)
+    else:
+        with ProcessPoolExecutor(max_workers=args.workers) as pool:
+            futures = [pool.submit(simulate, config, spec, args.out / spec.identifier,
+                                   fleet=fleet, trace=args.trace) for spec, fleet in jobs]
+            for future in futures:
+                row = future.result()
+                runs.append(row)
+                display(row)
+    collect_runs(args.out, runs)
+    if any(not row["safety_pass"] for row in runs):
+        raise SystemExit(1)
 
 
 def main():
@@ -61,11 +105,51 @@ def main():
     for command in (run, demo, batch):
         command.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
 
-    render = commands.add_parser("render", help="render two saved decision traces in a side-by-side MP4")
+    fleet = commands.add_parser("fleet", help="run continuous-order trials with variable fleet size and demand")
+    fleet.add_argument("--config", type=Path, default=DEFAULT_CONFIG.with_name("c1_fleet.json"))
+    fleet.add_argument("--out", type=Path, default="outputs/fleet")
+    fleet.add_argument("--case", action="append")
+    fleet.add_argument("--policy", choices=("F", "P", "E", "U"))
+    fleet.add_argument("--seed", type=int, action="append")
+    fleet.add_argument("--workers", type=int, default=1)
+    fleet.add_argument("--trace", action="store_true")
+
+    blockage = commands.add_parser("e12", help="compare a blocked road with local observation and with sharing")
+    blockage.add_argument("--config", type=Path, default=DEFAULT_CONFIG.with_name("e12_demo.json"))
+    blockage.add_argument("--out", type=Path, default="outputs/e12")
+
+    render = commands.add_parser("render", help="render paired C1 demonstrator or E12 traces in a side-by-side MP4")
     render.add_argument("--left", default="outputs/demo/normal", type=Path)
     render.add_argument("--right", default="outputs/demo/hold-b", type=Path)
     render.add_argument("--out", default="outputs/demo/c1-comparison.mp4", type=Path)
     args = parser.parse_args()
+
+    if args.command == "fleet":
+        fleet_batch(args, parser)
+        return
+    if args.command == "e12":
+        from .blockage import run_blockage
+
+        config = json.loads(args.config.read_text(encoding="utf-8"))
+        outcomes = [run_blockage(config, shared, args.out / name)
+                    for shared, name in ((False, "local-only"), (True, "shared"))]
+        write_csv(args.out / "runs.csv", outcomes, tuple(outcomes[0]))
+        local, shared = outcomes
+        if local["transport_complete"] and shared["transport_complete"]:
+            difference = {
+                "method": "shared", "reference": "local-only",
+                "reroute_delta_s": round(shared["rerouted_s"] - local["rerouted_s"], 6),
+                "delivery_delta_s": round(shared["order_completed_s"] - local["order_completed_s"], 6),
+                "distance_delta_m": round(shared["distance_m"] - local["distance_m"], 6),
+                "sent_bits_delta": shared["sent_bits"] - local["sent_bits"],
+            }
+            write_csv(args.out / "paired.csv", [difference], tuple(difference))
+        for row in outcomes:
+            print(f"{row['case_id']}: reroute={row['rerouted_s']} s, delivery={row['order_completed_s']} s,"
+                  f" distance={row['distance_m']} m, send={row['sent_bits']} bits")
+        if any(not row["safety_pass"] or not row["transport_complete"] for row in outcomes):
+            raise SystemExit(1)
+        return
 
     if args.command == "render":
         from .replay import render_comparison

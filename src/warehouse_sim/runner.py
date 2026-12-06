@@ -1,7 +1,7 @@
 """Run and measure a fixed-horizon C1 experiment."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
@@ -13,9 +13,10 @@ import json
 
 import mujoco
 
-from .agent import VehicleAgent
+from .agent import Order, VehicleAgent
 from .backend_mujoco import Backend
 from .comm import CommBus
+from .fleet import FleetCase, fleet_model, fleet_schedule
 from .resource import ResourceAgent
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,7 +29,14 @@ DELIVERY_FIELDS = (*META, "msg_id", "receiver", "decision_step", "sim_time", "de
                    "delivered_at", "disposition", "dropped_reason", "copy")
 ACTION_FIELDS = (*META, "decision_step", "sim_time", "agent", "task_id", "request_id", "grant_id",
                  "event", "state_before", "state_after", "x", "y")
-TRACE_FIELDS = (*META, "decision_step", "sim_time", "agent", "x", "y", "vx", "vy", "state", "active_grant")
+TRACE_FIELDS = (*META, "decision_step", "sim_time", "agent", "task_id", "x", "y", "vx", "vy", "state", "active_grant")
+ORDER_FIELDS = (*META, "task_id", "agent", "direction", "released_s", "started_s", "request_ready_s",
+                "grant_s", "entered_s", "exited_s", "ack_s", "completed_s", "status")
+PAIR_FIELDS = ("case_id", "seed", "method", "reference", "sent_bits_delta", "irrelevant_received_delta",
+               "c_irrelevant_received_delta", "completed_orders_delta", "backlog_delta",
+               "throughput_delta_per_minute", "p95_entry_wait_delta_s", "p95_grant_wait_delta_s",
+               "bits_per_completed_order_delta", "b_wait_delta_s", "both_safe",
+               "transport_tolerance_met", "all_conditions_met")
 
 
 @dataclass(frozen=True)
@@ -76,20 +84,72 @@ def average(values):
     return mean(values) if values else None
 
 
-def simulate(config, spec, directory, *, trace=False, viewer=None):
-    directory.mkdir(exist_ok=True, parents=True)
+def demo_schedule(config, spec):
     orders = Random(spec.seed)
-    agents_config = {name: {**item, "start_step": item["start_step"] + orders.randint(0, spec.start_jitter)}
-                     for name, item in sorted(config["agents"].items())}
+    vehicles = {name: {**item, "start_step": item["start_step"] + orders.randint(0, spec.start_jitter)}
+                for name, item in sorted(config["agents"].items())}
+    return vehicles, {name: [Order.from_spec(name, item)] for name, item in vehicles.items()}
+
+
+def order_ledger(plans, actions, enters, exits, completed_steps, dt, metadata):
+    event_times = defaultdict(dict)
+    for action in actions:
+        event_times[action["task_id"]][action["event"]] = action["sim_time"]
+    rows = []
+    for name, orders in plans.items():
+        for order in orders:
+            if order.release_step >= completed_steps:
+                break
+            key = order.identifier
+            events = event_times[key]
+            started = events.get("order_started")
+            completed = events.get("order_completed")
+            status = "completed" if completed is not None else ("in_service" if started is not None else "queued")
+            rows.append({
+                **metadata, "task_id": key, "agent": name, "direction": order.direction,
+                "released_s": round(order.release_step * dt, 6), "started_s": started,
+                "request_ready_s": events.get("waiting_at_entry"), "grant_s": events.get("grant_received"),
+                "entered_s": enters.get(key), "exited_s": exits.get(key), "ack_s": events.get("release_ack_received"),
+                "completed_s": completed, "status": status,
+            })
+    return sorted(rows, key=lambda row: (row["released_s"], row["task_id"]))
+
+
+def link_ledger(bus, metadata, dt):
+    bus.finish()
+    packets = [{**metadata, **row, "sim_time": round(row["decision_step"] * dt, 6)}
+               for row in bus.packets]
+    deliveries = [
+        {**metadata, **row, "sim_time": round(row["decision_step"] * dt, 6),
+         "delivered_at": "" if row["delivered_step"] == "" else round(row["delivered_step"] * dt, 6)}
+        for row in bus.deliveries
+    ]
+    return packets, deliveries
+
+
+def simulate(config, spec, directory, *, trace=False, viewer=None, fleet: FleetCase | None = None):
+    directory.mkdir(exist_ok=True, parents=True)
     model_path = ROOT / config["model"]
-    backend = Backend(model_path, agents_config)
+    xml = model_path.read_text(encoding="utf-8")
+    if fleet is None:
+        agents_config, plans = demo_schedule(config, spec)
+        link = config["link"]
+        max_attempts = config["max_attempts"]
+    else:
+        agents_config, plans = fleet_schedule(fleet, spec.seed, config["duration_steps"])
+        xml = fleet_model(xml, agents_config)
+        link = {**config["link"], "range_m": config["fleet"]["link_range_m"]}
+        max_attempts = config["fleet"]["max_attempts"]
+        (directory / "model.xml").write_bytes(xml.encode("utf-8"))
+    backend = Backend(model_path, agents_config, model_xml=xml)
     epoch = f"{spec.case}:{spec.seed}"
-    resource = ResourceAgent(epoch, (name for name, item in agents_config.items() if item["direction"]))
+    resource = ResourceAgent(epoch, (name for name, orders in plans.items() if any(order.direction for order in orders)))
     agents = {
-        name: VehicleAgent(name, item, epoch, spec.policy, spec.period, config["retry_steps"], config["max_attempts"])
+        name: VehicleAgent(name, item, epoch, spec.policy, spec.period, config["retry_steps"],
+                           max_attempts, orders=plans[name])
         for name, item in agents_config.items()
     }
-    bus = CommBus(config["link"], spec.profile, spec.seed)
+    bus = CommBus(link, spec.profile, spec.seed)
     metadata = dict(zip(META, (spec.identifier, spec.case, spec.seed, spec.policy), strict=True))
     substeps = config["decision_substeps"]
     physics_dt = backend.model.opt.timestep
@@ -106,7 +166,7 @@ def simulate(config, spec, directory, *, trace=False, viewer=None):
         if viewer and not viewer.is_running():
             break
         positions = backend.positions()
-        observations = backend.observations(positions)
+        observations = backend.observations(positions, {name: agent.direction for name, agent in agents.items()})
         inboxes = bus.deliver(step)
         started = perf_counter_ns()
         outbox = resource.decide(step, inboxes["C1"])
@@ -121,7 +181,7 @@ def simulate(config, spec, directory, *, trace=False, viewer=None):
             if trace:
                 trajectory.append({
                     **metadata, "decision_step": step, "sim_time": round(step * decision_dt, 6),
-                    "agent": name, "x": obs.x, "y": obs.y, "vx": obs.vx, "vy": obs.vy,
+                    "agent": name, "task_id": agent.task, "x": obs.x, "y": obs.y, "vx": obs.vx, "vy": obs.vy,
                     "state": agent.phase, "active_grant": resource.active.vehicle if resource.active else "",
                 })
         decision_times.append((perf_counter_ns() - started) / 1000)
@@ -133,9 +193,9 @@ def simulate(config, spec, directory, *, trace=False, viewer=None):
             timestamp = round((step * substeps + index) * physics_dt, 6)
             current = backend.physical_occupants()
             for name in current - occupants:
-                entries.setdefault(name, timestamp)
+                entries.setdefault(agents[name].task, timestamp)
             for name in occupants - current:
-                exits.setdefault(name, timestamp)
+                exits.setdefault(agents[name].task, timestamp)
             occupants = current
             max_occupancy = max(max_occupancy, len(current))
             collision_steps += bool(backend.collision_pairs())
@@ -149,42 +209,42 @@ def simulate(config, spec, directory, *, trace=False, viewer=None):
         if viewer:
             viewer.update(backend, decision_dt)
 
-    bus.finish()
     duration = round(completed_steps * decision_dt, 6)
-    deliveries = [
-        {**metadata, **row, "sim_time": round(row["decision_step"] * decision_dt, 6),
-         "delivered_at": "" if row["delivered_step"] == "" else round(row["delivered_step"] * decision_dt, 6)}
-        for row in bus.deliveries
-    ]
-    packets = [{**metadata, **row, "sim_time": round(row["decision_step"] * decision_dt, 6)}
-               for row in bus.packets]
-    waits = {name: round(entries[name] - agent.wait_since * decision_dt, 6)
-             for name, agent in agents.items() if name in entries and agent.wait_since is not None}
-    started_orders = {row["agent"]: row["sim_time"] for row in actions if row["event"] == "order_started"}
-    completed_orders = {row["agent"]: row["sim_time"] for row in actions if row["event"] == "order_completed"}
-    travel = [timestamp - started_orders[name] for name, timestamp in completed_orders.items()]
-    grant_received = {row["agent"]: row["sim_time"] for row in actions if row["event"] == "grant_received"}
+    packets, deliveries = link_ledger(bus, metadata, decision_dt)
+    order_rows = order_ledger(plans, actions, entries, exits, completed_steps, decision_dt, metadata)
+    by_task = {row["task_id"]: row for row in order_rows}
+    waits = {row["task_id"]: round(row["entered_s"] - row["request_ready_s"], 6) for row in order_rows
+             if row["entered_s"] is not None and row["request_ready_s"] is not None}
+    grant_waits = [row["grant_s"] - row["request_ready_s"] for row in order_rows if row["grant_s"] is not None]
+    travel = [row["completed_s"] - row["released_s"] for row in order_rows if row["completed_s"] is not None]
+    b_grant = by_task.get("order-B", {}).get("grant_s")
     grants_sent_b = [row["sim_time"] for row in packets if row["type"] == "GRANT" and row["intended_dest"] == "B"]
     bits = 8 * sum(row["payload_bytes"] + row["header_bytes"] for row in packets)
-    released = len(started_orders)
-    delivered = len(completed_orders)
+    released = len(order_rows)
+    started = sum(row["started_s"] is not None for row in order_rows)
+    delivered = len(travel)
     backlog = released - delivered
+    unacked = sum(row["exited_s"] is not None and row["ack_s"] is None for row in order_rows)
+    oldest_backlog = max((duration - row["released_s"] for row in order_rows
+                          if row["completed_s"] is None), default=0.0)
     valid = not (collision_steps or overlap_steps or unauthorized_steps)
     receives = sum(row["delivered_step"] != "" for row in deliveries)
     summary = {
         **metadata, "period_steps": spec.period if spec.policy == "P" else "",
-        "duration_s": duration, "released_orders": released, "completed_orders": delivered, "backlog": backlog,
-        "completion_rate": delivered / released if released else "",
+        "vehicles": len(agents), "duration_s": duration, "released_orders": released, "started_orders": started,
+        "completed_orders": delivered, "backlog": backlog, "queued_orders": released - started,
+        "oldest_backlog_s": round(oldest_backlog, 6), "completion_rate": delivered / released if released else "",
         "throughput_per_minute": 60 * delivered / duration if duration else "",
         "mean_order_s": average(travel), "p95_order_s": percentile95(travel),
         "mean_entry_wait_s": average(list(waits.values())), "p95_entry_wait_s": percentile95(list(waits.values())),
         "max_entry_wait_s": max(waits.values()) if waits else "",
-        "waiting_without_entry": sum(agent.wait_since is not None and name not in entries
-                                     for name, agent in agents.items()),
-        "b_wait_s": waits.get("B"), "b_grant_s": grant_received.get("B"), "b_enter_s": entries.get("B"),
-        "b_grant_latency_s": (round(grant_received["B"] - grants_sent_b[0], 6)
-                              if "B" in grant_received and grants_sent_b else ""),
-        "a_fully_exit_s": exits.get("A"), "b_fully_exit_s": exits.get("B"),
+        "mean_grant_wait_s": average(grant_waits), "p95_grant_wait_s": percentile95(grant_waits),
+        "waiting_without_entry": sum(row["request_ready_s"] is not None and row["entered_s"] is None
+                                     for row in order_rows),
+        "b_wait_s": waits.get("order-B"), "b_grant_s": b_grant, "b_enter_s": entries.get("order-B"),
+        "b_grant_latency_s": round(b_grant - grants_sent_b[0], 6) if b_grant is not None and grants_sent_b else "",
+        "a_fully_exit_s": exits.get("order-A"), "b_fully_exit_s": exits.get("order-B"),
+        "unacked_exits": unacked,
         "grants_issued": resource.grant_count, "max_c1_occupancy": max_occupancy,
         "collision_steps": collision_steps, "overlap_steps": overlap_steps, "unauthorized_steps": unauthorized_steps,
         "sent_packets": len(packets), "sent_bits": bits, "bits_per_completed_order": bits / delivered if delivered else "",
@@ -193,23 +253,28 @@ def simulate(config, spec, directory, *, trace=False, viewer=None):
         "link_drops": sum(bool(row["dropped_reason"]) for row in deliveries),
         "mean_decision_us": average(decision_times), "p95_decision_us": percentile95(decision_times),
         "safety_pass": valid, "horizon_completed": completed_steps == config["duration_steps"],
-        "protocol_complete": all(agent.acknowledged for agent in agents.values() if agent.request),
-        "transport_complete": delivered == len(agents),
+        "protocol_complete": all(row["ack_s"] is not None for row in order_rows if row["direction"]),
+        "transport_complete": released > 0 and delivered == released,
     }
     for filename, rows, fields in (
         ("packets.csv", packets, PACKET_FIELDS), ("deliveries.csv", deliveries, DELIVERY_FIELDS),
-        ("actions.csv", actions, ACTION_FIELDS), ("runs.csv", [summary], tuple(summary)),
+        ("actions.csv", actions, ACTION_FIELDS), ("orders.csv", order_rows, ORDER_FIELDS),
+        ("runs.csv", [summary], tuple(summary)),
     ):
         write_csv(directory / filename, rows, fields)
     if trace:
         write_csv(directory / "trajectory.csv", trajectory, TRACE_FIELDS)
     write_json(directory / "manifest.json", {
         **metadata, "mujoco": mujoco.__version__, "model": config["model"],
-        "model_sha256": sha256(model_path.read_bytes()).hexdigest(), "physics_dt_s": physics_dt,
+        "model_sha256": sha256(model_path.read_bytes()).hexdigest(),
+        "generated_model_sha256": sha256(xml.encode("utf-8")).hexdigest() if fleet else None,
+        "physics_dt_s": physics_dt,
         "decision_dt_s": decision_dt, "duration_steps": config["duration_steps"], "reached_steps": completed_steps,
-        "period_steps": spec.period, "retry_steps": config["retry_steps"], "max_attempts": config["max_attempts"],
+        "period_steps": spec.period, "retry_steps": config["retry_steps"], "max_attempts": max_attempts,
         "order_start_jitter_steps": spec.start_jitter, "agents": agents_config,
-        "link": config["link"], "profile": spec.profile,
+        "fleet": asdict(fleet) if fleet else None,
+        "order_plan": {name: [asdict(order) for order in orders] for name, orders in plans.items()},
+        "link": link, "profile": spec.profile,
         "link_rng": "BLAKE2b(seed, sender, receiver, message type, request, per-edge attempt)",
         "send_accounting": "Once per transmission: 8 * (serialized UTF-8 JSON bytes + fixed header bytes)",
     })
@@ -242,12 +307,19 @@ def collect_runs(root, runs):
                 "c_irrelevant_received_delta": a["c_irrelevant_received"] - b["c_irrelevant_received"],
                 "completed_orders_delta": a["completed_orders"] - b["completed_orders"],
                 "backlog_delta": a["backlog"] - b["backlog"],
-                "b_wait_delta_s": (round(a["b_wait_s"] - b["b_wait_s"], 6)
-                                   if a["b_wait_s"] is not None and b["b_wait_s"] is not None else ""),
+                "throughput_delta_per_minute": a["throughput_per_minute"] - b["throughput_per_minute"],
+                "p95_entry_wait_delta_s": difference(a["p95_entry_wait_s"], b["p95_entry_wait_s"]),
+                "p95_grant_wait_delta_s": difference(a["p95_grant_wait_s"], b["p95_grant_wait_s"]),
+                "bits_per_completed_order_delta": difference(a["bits_per_completed_order"],
+                                                            b["bits_per_completed_order"]),
+                "b_wait_delta_s": difference(a["b_wait_s"], b["b_wait_s"]),
                 "both_safe": a["safety_pass"] and b["safety_pass"],
                 "transport_tolerance_met": transport,
                 "all_conditions_met": a["safety_pass"] and b["safety_pass"] and transport
                 and a["sent_bits"] < b["sent_bits"],
             })
-    if pairs:
-        write_csv(root / "paired.csv", pairs, tuple(pairs[0]))
+    write_csv(root / "paired.csv", pairs, PAIR_FIELDS)
+
+
+def difference(a, b):
+    return round(a - b, 6) if isinstance(a, (int, float)) and isinstance(b, (int, float)) else ""
