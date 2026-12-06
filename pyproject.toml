@@ -1,0 +1,16 @@
+[project]
+name = "warehouse-mujoco"
+version = "0.1.0"
+description = "Reproducible MuJoCo experiments for the C1 warehouse corridor"
+requires-python = ">=3.12,<3.13"
+dependencies = ["mujoco==3.6.0", "pillow>=11,<13", "imageio-ffmpeg>=0.6,<0.7"]
+
+[project.scripts]
+warehouse-sim = "warehouse_sim.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "warehouse_sim"

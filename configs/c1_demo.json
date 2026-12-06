@@ -1,0 +1,25 @@
+{
+  "model": "assets/warehouse.xml",
+  "decision_substeps": 10,
+  "duration_steps": 280,
+  "link": {"range_m": 7.5, "delay_steps": 1, "header_bytes": 8},
+  "retry_steps": 15,
+  "max_attempts": 16,
+  "agents": {
+    "A": {"start": [-4.1, 0.98], "direction": 1, "approach": [-2.58, 0.98],
+          "route": [[-2.58, 0], [3.7, 0], [3.7, 1.45]], "start_step": 0},
+    "B": {"start": [4.1, -0.98], "direction": -1, "approach": [2.58, -0.98],
+          "route": [[2.58, 0], [-3.7, 0], [-3.7, -1.45]], "start_step": 6},
+    "C": {"start": [-4.55, 2.45], "direction": 0,
+          "route": [[4.55, 2.45]], "start_step": 0}
+  },
+  "experiments": {
+    "seeds": [11, 23, 37, 41, 59],
+    "periods": [3, 10],
+    "start_jitter_steps": 4,
+    "profiles": {
+      "clean": {},
+      "impaired": {"jitter_steps": 3, "loss": 0.12, "duplicate": 0.04}
+    }
+  }
+}

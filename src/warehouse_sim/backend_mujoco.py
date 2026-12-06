@@ -1,0 +1,97 @@
+"""Planar shuttle motion, local proximity and independent physical inspection."""
+
+from math import copysign
+
+import mujoco
+
+from .agent import Observation
+
+RADIO = "C1"
+
+
+class Backend:
+    def __init__(self, path, agents):
+        # Read the self-contained MJCF in Python so Windows Unicode paths work.
+        self.model = mujoco.MjModel.from_xml_string(path.read_text(encoding="utf-8"))
+        self.data = mujoco.MjData(self.model)
+        self.agents = agents
+        self.joints = {
+            name: [self.model.joint(f"{name}_{axis}") for axis in "xy"] for name in agents
+        }
+        self.actuators = {
+            name: [self.model.actuator(f"{name}_{axis}").id for axis in "xy"] for name in agents
+        }
+        self.hulls = {name: self.model.geom(f"{name}_hull").id for name in agents}
+        self.racks = [self.model.geom(name).id for name in ("rack_north", "rack_south")]
+        self.west = self.model.site("C1_entry_w").pos[0]
+        self.east = self.model.site("C1_entry_e").pos[0]
+        self.half_width = self.model.site("C1_entry_w").size[1]
+        for name, spec in agents.items():
+            for joint, value in zip(self.joints[name], spec["start"], strict=True):
+                self.data.qpos[joint.qposadr[0]] = value
+        mujoco.mj_forward(self.model, self.data)
+
+    def positions(self):
+        positions = {name: tuple(self.data.qpos[joint.qposadr[0]] for joint in axes)
+                     for name, axes in self.joints.items()}
+        positions[RADIO] = tuple(self.model.site("C1_radio").pos[:2])
+        return positions
+
+    def observations(self, positions):
+        observations = {}
+        for name, joints in self.joints.items():
+            x, y = positions[name]
+            vx, vy = (self.data.qvel[joint.dofadr[0]] for joint in joints)
+            half_x, half_y = self.model.geom_size[self.hulls[name], :2]
+            direction = self.agents[name]["direction"]
+            cleared = ((direction == 1 and x - half_x >= self.east)
+                       or (direction == -1 and x + half_x <= self.west))
+            occupies = (x + half_x > self.west and x - half_x < self.east
+                        and abs(y) < self.half_width + half_y)
+            observations[name] = Observation(
+                x, y, vx, vy, occupies, cleared, self.local_blocks(name, positions, (vx, vy)),
+            )
+        return observations
+
+    def local_blocks(self, name, positions, velocity):
+        center = positions[name]
+        extent = self.model.geom_size[self.hulls[name], :2]
+        neighbors = [(positions[other], self.model.geom_size[hull, :2])
+                     for other, hull in self.hulls.items() if other != name]
+        neighbors.extend((self.model.geom_pos[rack, :2], self.model.geom_size[rack, :2])
+                         for rack in self.racks)
+        blocked = set()
+        for other, other_extent in neighbors:
+            for axis in (0, 1):
+                cross = 1 - axis
+                delta = other[axis] - center[axis]
+                gap = abs(delta) - extent[axis] - other_extent[axis]
+                lateral_gap = abs(other[cross] - center[cross]) - extent[cross] - other_extent[cross]
+                if gap < 0.12 + abs(velocity[axis]) * 0.15 and lateral_gap < 0.035:
+                    blocked.add((axis, int(copysign(1, delta))))
+        return frozenset(blocked)
+
+    def set_motion(self, actions):
+        for name, motion in actions.items():
+            for actuator, velocity in zip(self.actuators[name], motion, strict=True):
+                self.data.ctrl[actuator] = velocity
+
+    def advance(self):
+        mujoco.mj_step(self.model, self.data)
+
+    def physical_occupants(self):
+        west, east = self.west, self.east
+        occupants = set()
+        for name, geom in self.hulls.items():
+            x, y = (self.data.qpos[joint.qposadr[0]] for joint in self.joints[name])
+            half_x, half_y = self.model.geom_size[geom, :2]
+            if west - half_x < x < east + half_x and abs(y) < self.half_width + half_y:
+                occupants.add(name)
+        return occupants
+
+    def collision_pairs(self):
+        hull_ids = set(self.hulls.values())
+        collision_ids = hull_ids.union(self.racks)
+        return {tuple(sorted((contact.geom1, contact.geom2))) for contact in self.data.contact
+                if contact.geom1 in collision_ids and contact.geom2 in collision_ids
+                and (contact.geom1 in hull_ids or contact.geom2 in hull_ids)}

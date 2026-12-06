@@ -1,0 +1,88 @@
+<mujoco model="Warehouse C1">
+  <compiler angle="degree"/>
+  <option timestep="0.01" integrator="implicitfast"/>
+  <visual>
+    <global offwidth="1600" offheight="1200"/>
+    <quality shadowsize="2048"/>
+    <headlight ambient=".45 .45 .45" diffuse=".65 .65 .65"/>
+    <rgba haze=".05 .08 .12 1"/>
+  </visual>
+  <asset>
+    <material name="concrete" rgba=".17 .22 .27 1"/>
+    <material name="lane" rgba=".27 .33 .38 1"/>
+    <material name="shelf" rgba=".13 .22 .29 1"/>
+    <material name="trim" rgba=".69 .48 .24 1"/>
+    <material name="crate" rgba=".81 .62 .37 1"/>
+  </asset>
+  <default>
+    <default class="decor">
+      <geom contype="0" conaffinity="0"/>
+    </default>
+    <default class="car">
+      <joint type="slide" damping="2"/>
+      <geom type="box" size=".33 .275 .10" mass="6"/>
+      <velocity kv="145" ctrllimited="true" ctrlrange="-1.25 1.25"/>
+    </default>
+  </default>
+  <worldbody>
+    <light pos="-3 -4 7" dir=".25 .3 -1" directional="true" diffuse=".8 .8 .8" castshadow="true"/>
+    <camera name="overview" pos="0 -6.8 8.1" xyaxes="1 0 0 0 .766 .643" fovy="39"/>
+    <geom name="floor" type="plane" size="14 14 .1" material="concrete"/>
+    <geom class="decor" type="box" pos="0 0 .003" size="5 .45 .003" material="lane"/>
+    <geom class="decor" type="box" pos="0 2.45 .003" size="5 .45 .003" material="lane"/>
+    <geom class="decor" type="box" pos="0 2.9 .008" size="5 .018 .003" rgba=".48 .64 .58 1"/>
+    <geom class="decor" type="box" pos="0 2 .008" size="5 .018 .003" rgba=".48 .64 .58 1"/>
+    <geom name="rack_north" type="box" pos="0 1.075 .25" size="2 .625 .25" material="shelf"/>
+    <geom name="rack_south" type="box" pos="0 -1.075 .25" size="2 .625 .25" material="shelf"/>
+    <geom class="decor" type="box" pos="0 1.075 .48" size="2 .64 .025" material="trim"/>
+    <geom class="decor" type="box" pos="0 -1.075 .48" size="2 .64 .025" material="trim"/>
+    <geom class="decor" type="box" pos="-1.36 1.075 .60" size=".43 .42 .10" material="crate"/>
+    <geom class="decor" type="box" pos="-.25 1.12 .66" size=".34 .38 .16" material="crate"/>
+    <geom class="decor" type="box" pos=".79 1.03 .60" size=".49 .44 .10" material="crate"/>
+    <geom class="decor" type="box" pos="1.66 1.13 .58" size=".25 .34 .08" material="crate"/>
+    <geom class="decor" type="box" pos="-1.4 -1.07 .59" size=".42 .42 .09" material="crate"/>
+    <geom class="decor" type="box" pos="-.32 -1.05 .63" size=".42 .44 .13" material="crate"/>
+    <geom class="decor" type="box" pos=".79 -1.06 .59" size=".49 .43 .09" material="crate"/>
+    <geom class="decor" type="box" pos="1.65 -1.09 .63" size=".23 .35 .13" material="crate"/>
+    <geom name="west_line" class="decor" type="box" pos="-2.58 0 .009" size=".024 .43 .004" rgba=".75 .8 .83 1"/>
+    <geom name="east_line" class="decor" type="box" pos="2.58 0 .009" size=".024 .43 .004" rgba=".75 .8 .83 1"/>
+    <geom class="decor" type="box" pos="-2.58 .98 .008" size=".44 .38 .003" rgba=".26 .46 .61 1"/>
+    <geom class="decor" type="box" pos="2.58 -.98 .008" size=".44 .38 .003" rgba=".54 .31 .24 1"/>
+    <geom class="decor" type="box" pos="0 0 .009" size="1.99 .026 .003" rgba=".57 .58 .42 1"/>
+    <site name="C1_entry_w" pos="-2 0 .016" size=".018 .45 .006" type="box" rgba=".95 .76 .36 .8"/>
+    <site name="C1_entry_e" pos="2 0 .016" size=".018 .45 .006" type="box" rgba=".95 .76 .36 .8"/>
+    <site name="C1_inside" pos="0 0 .009" size="2 .45 .009" type="box" rgba="0 0 0 0"/>
+    <site name="C1_exit_w" pos="-2.33 0 .009" size=".018 .45 .006" type="box" rgba="0 0 0 0"/>
+    <site name="C1_exit_e" pos="2.33 0 .009" size=".018 .45 .006" type="box" rgba="0 0 0 0"/>
+    <site name="C1_radio" pos="0 -.58 .56" size=".08" rgba="1 .8 .23 1"/>
+    <body name="A" pos="0 0 .15">
+      <joint name="A_x" class="car" axis="1 0 0"/>
+      <joint name="A_y" class="car" axis="0 1 0"/>
+      <geom name="A_hull" class="car" rgba=".14 .61 .96 1"/>
+      <geom class="decor" type="box" pos="-.04 0 .17" size=".19 .19 .07" material="crate"/>
+      <geom class="decor" type="box" pos=".324 0 .025" size=".011 .21 .025" rgba=".76 .92 1 1"/>
+    </body>
+    <body name="B" pos="0 0 .15">
+      <joint name="B_x" class="car" axis="1 0 0"/>
+      <joint name="B_y" class="car" axis="0 1 0"/>
+      <geom name="B_hull" class="car" rgba=".97 .34 .24 1"/>
+      <geom class="decor" type="box" pos=".04 0 .17" size=".19 .19 .07" material="crate"/>
+      <geom class="decor" type="box" pos="-.324 0 .025" size=".011 .21 .025" rgba="1 .85 .74 1"/>
+    </body>
+    <body name="C" pos="0 0 .15">
+      <joint name="C_x" class="car" axis="1 0 0"/>
+      <joint name="C_y" class="car" axis="0 1 0"/>
+      <geom name="C_hull" class="car" rgba=".26 .84 .58 1"/>
+      <geom class="decor" type="box" pos="-.04 0 .17" size=".19 .19 .07" material="crate"/>
+      <geom class="decor" type="box" pos=".324 0 .025" size=".011 .21 .025" rgba=".82 1 .91 1"/>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="A_x" class="car" joint="A_x"/>
+    <velocity name="A_y" class="car" joint="A_y"/>
+    <velocity name="B_x" class="car" joint="B_x"/>
+    <velocity name="B_y" class="car" joint="B_y"/>
+    <velocity name="C_x" class="car" joint="C_x"/>
+    <velocity name="C_y" class="car" joint="C_y"/>
+  </actuator>
+</mujoco>
