@@ -131,6 +131,7 @@ def simulate(config, spec, directory, *, trace=False, viewer=None, fleet: FleetC
     directory.mkdir(exist_ok=True, parents=True)
     model_path = ROOT / config["model"]
     xml = model_path.read_text(encoding="utf-8")
+    braking = None
     if fleet is None:
         agents_config, plans = demo_schedule(config, spec)
         link = config["link"]
@@ -140,8 +141,9 @@ def simulate(config, spec, directory, *, trace=False, viewer=None, fleet: FleetC
         xml = fleet_model(xml, agents_config)
         link = {**config["link"], "range_m": config["fleet"]["link_range_m"]}
         max_attempts = config["fleet"]["max_attempts"]
+        braking = config["fleet"].get("braking")
         (directory / "model.xml").write_bytes(xml.encode("utf-8"))
-    backend = Backend(model_path, agents_config, model_xml=xml)
+    backend = Backend(model_path, agents_config, model_xml=xml, braking=braking)
     epoch = f"{spec.case}:{spec.seed}"
     resource = ResourceAgent(epoch, (name for name, orders in plans.items() if any(order.direction for order in orders)))
     agents = {
@@ -273,6 +275,8 @@ def simulate(config, spec, directory, *, trace=False, viewer=None, fleet: FleetC
         "period_steps": spec.period, "retry_steps": config["retry_steps"], "max_attempts": max_attempts,
         "order_start_jitter_steps": spec.start_jitter, "agents": agents_config,
         "fleet": asdict(fleet) if fleet else None,
+        "braking": {"gap_m": backend.brake_gap, "lookahead_s": backend.brake_lookahead,
+                    "merge_lookahead_m": backend.merge_lookahead},
         "order_plan": {name: [asdict(order) for order in orders] for name, orders in plans.items()},
         "link": link, "profile": spec.profile,
         "link_rng": "BLAKE2b(seed, sender, receiver, message type, request, per-edge attempt)",

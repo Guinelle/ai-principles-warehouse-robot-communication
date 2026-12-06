@@ -5,18 +5,25 @@ from math import copysign
 import mujoco
 
 from .agent import Observation
+from .fleet import APRON
 
 RADIO = "C1"
 
 
 class Backend:
-    def __init__(self, path, agents, *, model_xml=None, obstacles=()):
+    def __init__(self, path, agents, *, model_xml=None, obstacles=(), braking=None):
         # Read the self-contained MJCF in Python so Windows Unicode paths work.
         self.model = mujoco.MjModel.from_xml_string(
             model_xml if model_xml is not None else path.read_text(encoding="utf-8"),
         )
         self.data = mujoco.MjData(self.model)
         self.agents = agents
+        braking = braking or {}
+        self.brake_gap = braking.get("gap_m", 0.12)
+        self.brake_lookahead = braking.get("lookahead_s", 0.15)
+        self.merge_lookahead = braking.get("merge_lookahead_m", 0.0)
+        if min(self.brake_gap, self.brake_lookahead, self.merge_lookahead) < 0:
+            raise ValueError("Proximity braking parameters must be nonnegative")
         self.joints = {
             name: [self.model.joint(f"{name}_{axis}") for axis in "xy"] for name in agents
         }
@@ -62,8 +69,18 @@ class Backend:
                         and abs(y) < self.half_width + half_y)
             observations[name] = Observation(
                 x, y, vx, vy, occupies, cleared, self.local_blocks(name, positions, (vx, vy)),
+                self.aisle_is_busy(name, positions),
             )
         return observations
+
+    def aisle_is_busy(self, name, positions):
+        x, y = positions[name]
+        if not self.merge_lookahead or not -0.08 <= y <= 0.24:
+            return False
+        side = copysign(1, x)
+        return any(abs(positions[other][1] - APRON) < 0.3
+                   and -0.78 <= side * (positions[other][0] - x) <= self.merge_lookahead
+                   for other in self.hulls if other != name)
 
     def local_blocks(self, name, positions, velocity):
         center = positions[name]
@@ -79,7 +96,7 @@ class Backend:
                 delta = other[axis] - center[axis]
                 gap = abs(delta) - extent[axis] - other_extent[axis]
                 lateral_gap = abs(other[cross] - center[cross]) - extent[cross] - other_extent[cross]
-                if gap < 0.12 + abs(velocity[axis]) * 0.15 and lateral_gap < 0.035:
+                if gap < self.brake_gap + abs(velocity[axis]) * self.brake_lookahead and lateral_gap < 0.035:
                     blocked.add((axis, int(copysign(1, delta))))
         return frozenset(blocked)
 

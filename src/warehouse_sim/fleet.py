@@ -19,15 +19,18 @@ class FleetCase:
     vehicles: int
     release_period_steps: int
     release_jitter_steps: int = 0
+    request_point: str = "bay"
 
     def __post_init__(self):
         if not 2 <= self.vehicles <= 20:
             raise ValueError("The fleet apron supports two to twenty vehicles")
         if not 0 <= self.release_jitter_steps < self.release_period_steps:
             raise ValueError("Release jitter must be smaller than the positive arrival interval")
+        if self.request_point not in ("bay", "gate"):
+            raise ValueError("Requests must start in the bay or at the gate")
 
 
-def shuttle_order(name, index, release_step, x, side):
+def shuttle_order(name, index, release_step, x, side, request_point):
     origin = (side * x, 0)
     source_gate = side * GATE_X
     exit_gate = -source_gate
@@ -36,6 +39,8 @@ def shuttle_order(name, index, release_step, x, side):
         (origin[0], APRON), (source_gate, APRON), (source_gate, 0),
         (exit_gate, 0), (exit_gate, -APRON), (destination[0], -APRON), destination,
     )
+    if request_point == "gate":
+        return Order(f"order-{name}-{index:03d}", release_step, -side, route[1], route[2:], route[:1])
     return Order(f"order-{name}-{index:03d}", release_step, -side, origin, route)
 
 
@@ -51,7 +56,8 @@ def fleet_schedule(case, seed, horizon):
         if release >= horizon:
             break
         name = names[index % case.vehicles]
-        orders[name].append(shuttle_order(name, len(orders[name]) + 1, release, bays[name], sides[name]))
+        orders[name].append(shuttle_order(name, len(orders[name]) + 1, release, bays[name], sides[name],
+                                          case.request_point))
         sides[name] *= -1
     return agents, orders
 

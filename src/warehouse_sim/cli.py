@@ -64,7 +64,8 @@ def fleet_batch(args, parser):
     jobs = []
     for name in dict.fromkeys(cases):
         case = settings["cases"][name]
-        fleet = FleetCase(name, case["vehicles"], case["release_period_steps"], settings["release_jitter_steps"])
+        fleet = FleetCase(name, case["vehicles"], case["release_period_steps"], settings["release_jitter_steps"],
+                          args.request_point)
         for seed in seeds:
             for policy, period in strategies:
                 if args.policy is None or args.policy == policy:
@@ -113,6 +114,13 @@ def main():
     fleet.add_argument("--seed", type=int, action="append")
     fleet.add_argument("--workers", type=int, default=1)
     fleet.add_argument("--trace", action="store_true")
+    fleet.add_argument("--request-point", choices=("bay", "gate"), default="bay")
+
+    timing = commands.add_parser("timing", help="split fleet corridor reservations into measured stages")
+    timing.add_argument("--runs", type=Path, action="append", required=True)
+    timing.add_argument("--out", type=Path, default="outputs/timing")
+    timing.add_argument("--case", action="append", default=[])
+    timing.add_argument("--policy", choices=("F", "P", "E", "U"), default="E")
 
     blockage = commands.add_parser("e12", help="compare a blocked road with local observation and with sharing")
     blockage.add_argument("--config", type=Path, default=DEFAULT_CONFIG.with_name("e12_demo.json"))
@@ -126,6 +134,12 @@ def main():
 
     if args.command == "fleet":
         fleet_batch(args, parser)
+        return
+    if args.command == "timing":
+        from .timing import analyze_timing
+
+        groups, pairs = analyze_timing(args.runs, args.out, cases=args.case, policy=args.policy)
+        print(f"Exported {len(groups)} timing groups and {len(pairs)} request-point pairs to {args.out}")
         return
     if args.command == "e12":
         from .blockage import run_blockage

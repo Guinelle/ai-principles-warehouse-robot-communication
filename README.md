@@ -32,6 +32,18 @@ uv run --locked warehouse-sim render --left outputs/e12/local-only --right outpu
 
 `fleet` 默认运行 135 次。只复核一个配置时，用 `--case n20-stress --policy U --seed 11 --out outputs/fleet-check`。加 `--trace` 可保存车队逐步轨迹。完整车队账本约 410 MB。
 
+## C1 申请位置对照
+
+复核从泊位申请和从入口申请的配对实验，两组都使用事件广播 E。
+
+```powershell
+uv run --locked warehouse-sim fleet --config configs/c1_gate_study.json --policy E --workers 3 --request-point bay --out outputs/gate-study/bay
+uv run --locked warehouse-sim fleet --config configs/c1_gate_study.json --policy E --workers 3 --request-point gate --out outputs/gate-study/gate
+uv run --locked warehouse-sim timing --runs outputs/gate-study/bay --runs outputs/gate-study/gate --out outputs/gate-study/timing
+```
+
+`timing` 从订单、发送和接收账本复算各阶段时长，并校验配对运行的订单、完整路线和控制参数一致。产物包括逐单 `crossings.csv`、分组 `stages.csv` 和逐种子 `paired.csv`。分段平均值统计已完整观测到释放抵达管理方的交接。期末未完成的订单仍计入积压。
+
 ## 源文件和输出
 
 | 位置 | 用途 |
@@ -39,6 +51,7 @@ uv run --locked warehouse-sim render --left outputs/e12/local-only --right outpu
 | [assets/warehouse.xml](assets/warehouse.xml) | C1、货架、等待位、旁路和三台车辆的 MJCF |
 | [configs/c1_demo.json](configs/c1_demo.json) | 路线、订单启动、链路、发送周期和种子 |
 | [configs/c1_fleet.json](configs/c1_fleet.json) | 连续订单、3–20 台车、负载和链路实验矩阵 |
+| [configs/c1_gate_study.json](configs/c1_gate_study.json) | C1 泊位和入口申请对照的工况与共同制动参数 |
 | [configs/e12_demo.json](configs/e12_demo.json) | E12 障碍、探测范围、消息时效和绕行路线 |
 | [src/warehouse_sim](src/warehouse_sim/) | 车辆 Agent、资源协议、模拟链路、MuJoCo 控制、实验和回放 |
 | [tests](tests/) | 协议、消息计费和真实 MuJoCo 原型的回归测试 |
@@ -46,6 +59,7 @@ uv run --locked warehouse-sim render --left outputs/e12/local-only --right outpu
 | `outputs/demo/` | 因果对照的轨迹、原始日志和并排视频 |
 | `outputs/batch/` | 50 次运行的明细目录、`runs.csv` 和 `paired.csv` |
 | `outputs/fleet/` | 135 次连续订单运行、逐单账本、汇总和配对差值 |
+| `outputs/gate-study/` | 24 次申请位置对照，以及订单分段时长和 12 组配对汇总 |
 | `outputs/e12/` | 共享开关对照、消息日志和并排回放 |
 
 每次运行都写出 `manifest.json`、`packets.csv`、`deliveries.csv`、`actions.csv`、`runs.csv`。C1 另记 `orders.csv`，包含已释放但仍在排队的订单。单次运行与演示组默认另存 `trajectory.csv`。生成的输出和虚拟环境由 Git 忽略。

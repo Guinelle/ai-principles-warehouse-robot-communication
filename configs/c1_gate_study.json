@@ -1,0 +1,17 @@
+{
+  "base_config": "c1_demo.json",
+  "duration_steps": 1500,
+  "link_range_m": 26.0,
+  "max_attempts": 120,
+  "release_jitter_steps": 5,
+  "seeds": [11, 23, 37],
+  "periods": [3, 10],
+  "braking": {"gap_m": 0.18, "lookahead_s": 0.28, "merge_lookahead_m": 2.8},
+  "cases": {
+    "n03-mid": {"vehicles": 3, "release_period_steps": 65},
+    "n12-mid": {"vehicles": 12, "release_period_steps": 65},
+    "n20-mid": {"vehicles": 20, "release_period_steps": 65},
+    "n20-stress": {"vehicles": 20, "release_period_steps": 38,
+                   "profile": {"extra_delay_steps": 4, "loss": 0.12, "duplicate": 0.04}}
+  }
+}

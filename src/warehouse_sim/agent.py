@@ -15,6 +15,7 @@ class Observation:
     occupies_corridor: bool
     cleared_exit: bool
     blocked: frozenset
+    yield_to_aisle: bool = False
 
 
 STOP = (0.0, 0.0)
@@ -27,6 +28,7 @@ class Order:
     direction: int
     approach: tuple | None
     route: tuple
+    approach_path: tuple = ()
 
     @classmethod
     def from_spec(cls, name, spec):
@@ -79,6 +81,7 @@ class VehicleAgent:
         self.release_attempts = 0
         self.timeout_reported = set()
         self.waypoint = 0
+        self.approach_waypoint = 0
 
     def event(self, label, obs, next_phase=None):
         next_phase = next_phase or self.phase
@@ -137,6 +140,8 @@ class VehicleAgent:
     @staticmethod
     def track(target, obs):
         dx, dy = target[0] - obs.x, target[1] - obs.y
+        if obs.yield_to_aisle and dy > 0.45:
+            return STOP
         if any((axis, 1 if delta > 0 else -1) in obs.blocked
                for axis, delta in enumerate((dx, dy)) if abs(delta) > 0.022):
             return STOP
@@ -158,9 +163,13 @@ class VehicleAgent:
                 return STOP, outbox
             self.event("order_started", obs, "approach" if self.request else "bypass")
         if self.phase == "approach":
-            target = self.order.approach
+            path = (*self.order.approach_path, self.order.approach)
+            target = path[self.approach_waypoint]
             if not self.at(target, obs):
                 return self.track(target, obs), outbox
+            if self.approach_waypoint + 1 < len(path):
+                self.approach_waypoint += 1
+                return self.track(path[self.approach_waypoint], obs), outbox
             self.wait_since = step
             self.event("waiting_at_entry", obs, "waiting")
         if self.phase == "waiting":
