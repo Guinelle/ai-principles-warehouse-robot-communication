@@ -1,0 +1,6 @@
+case_id,policy,period_steps,request_point,run_count,mean_completed,mean_sent_bits,safe_runs,full_crossings,mean_approach_s,mean_request_transport_s,mean_resource_queue_s,mean_grant_transport_s,mean_granted_to_entry_s,mean_occupancy_s,mean_exit_to_release_s,mean_reservation_s
+n03-mid,E,,bay,3,12.0,215472.0,3,36,0.008333,0.1,12.488889,0.1,7.355,4.12,0.1,11.675
+n08-mid,E,,bay,3,10.0,616346.666667,3,33,0.027273,0.1,31.893939,0.1,8.789091,4.12,0.1,13.109091
+n12-mid,E,,bay,3,9.0,774157.333333,3,30,0.0,0.1,29.09,0.1,10.13,4.12,0.1,14.45
+n20-mid,E,,bay,3,9.0,801890.666667,3,30,0.0,0.1,29.09,0.1,10.13,4.12,0.1,14.45
+n20-stress,E,,bay,3,8.666667,1673922.666667,3,27,0.0,0.611111,39.962963,0.6,9.724444,4.12,0.722222,15.166667

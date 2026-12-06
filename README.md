@@ -2,6 +2,8 @@
 
 人工智能原理课程项目。场景 C1 是一条只能单车通过的仓储窄通道。三车演示中，A、B 通过申请和释放消息交接通行权，C 在旁路运输，用于观察无关广播。连续订单实验把 C1 扩展到 3、8、12 和 20 台车。独立的 E12 场景比较局部探测与阻塞消息共享下的绕行。
 
+**组员先读[交接导读](docs/TEAM_HANDOFF.md)。** 给代码 Agent 的入口是 [AGENTS.md](AGENTS.md)。[证据目录](evidence/README.md)提供可直接读取的 CSV、答辩图和两段回放，无需先跑仿真。
+
 ## 运行
 
 在本目录执行。环境使用 Python 3.12 和 MuJoCo 3.6.0，`uv.lock` 锁定完整依赖。
@@ -14,7 +16,7 @@ uv run --locked warehouse-sim batch
 uv run --locked warehouse-sim render
 ```
 
-`demo` 生成正常、B 授权延迟 2 秒、B 首条授权丢失和 B 授权持续屏蔽四个案例。`batch` 对两个网络条件、五个随机种子和五个策略配置各跑一遍。`render` 根据前两组记录的同一仿真时间渲染并排 MP4 和一帧截图，需要可用的 OpenGL。
+`demo` 生成正常、B 授权延迟 2 秒、B 首条授权丢失和 B 授权持续屏蔽四个案例。`batch` 对两个网络条件、五个随机种子和五个策略配置各跑一遍。`render` 默认将 C1 正常组和授权延迟组的同刻轨迹渲染为并排 MP4 和截图，需要可用的 OpenGL。
 
 也可以实时打开 MuJoCo 查看器。手动关闭会在账本中留下实际运行时长。
 
@@ -26,6 +28,7 @@ uv run --locked warehouse-sim run --case hold-b --policy E --viewer --out output
 
 ```powershell
 uv run --locked warehouse-sim fleet --workers 4
+uv run --locked warehouse-sim timing --runs outputs/fleet --case n03-mid --case n08-mid --case n12-mid --case n20-mid --case n20-stress --out outputs/timing-baseline
 uv run --locked warehouse-sim e12
 uv run --locked warehouse-sim render --left outputs/e12/local-only --right outputs/e12/shared --out outputs/e12/e12-comparison.mp4
 ```
@@ -44,6 +47,8 @@ uv run --locked warehouse-sim timing --runs outputs/gate-study/bay --runs output
 
 `timing` 从订单、发送和接收账本复算各阶段时长，并校验配对运行的订单、完整路线和控制参数一致。产物包括逐单 `crossings.csv`、分组 `stages.csv` 和逐种子 `paired.csv`。分段平均值统计已完整观测到释放抵达管理方的交接。期末未完成的订单仍计入积压。
 
+需要重画答辩图时，可用 `uv run --locked --with matplotlib python scripts/plot_gate_study.py`。完成所有上游实验、回放和制图后，用 `python scripts/export_evidence.py` 刷新随仓库保存的证据快照。
+
 ## 源文件和输出
 
 | 位置 | 用途 |
@@ -56,13 +61,14 @@ uv run --locked warehouse-sim timing --runs outputs/gate-study/bay --runs output
 | [src/warehouse_sim](src/warehouse_sim/) | 车辆 Agent、资源协议、模拟链路、MuJoCo 控制、实验和回放 |
 | [tests](tests/) | 协议、消息计费和真实 MuJoCo 原型的回归测试 |
 | [实测结果](RESULTS.md) | 交接时间线、规模实验、E12 对照和数据口径 |
+| [公开证据归档](evidence/README.md) | 可直接核对的快照、代表性账本、图和回放 |
 | `outputs/demo/` | 因果对照的轨迹、原始日志和并排视频 |
 | `outputs/batch/` | 50 次运行的明细目录、`runs.csv` 和 `paired.csv` |
 | `outputs/fleet/` | 135 次连续订单运行、逐单账本、汇总和配对差值 |
 | `outputs/gate-study/` | 24 次申请位置对照，以及订单分段时长和 12 组配对汇总 |
 | `outputs/e12/` | 共享开关对照、消息日志和并排回放 |
 
-每次运行都写出 `manifest.json`、`packets.csv`、`deliveries.csv`、`actions.csv`、`runs.csv`。C1 另记 `orders.csv`，包含已释放但仍在排队的订单。单次运行与演示组默认另存 `trajectory.csv`。生成的输出和虚拟环境由 Git 忽略。
+每次运行都写出 `manifest.json`、`packets.csv`、`deliveries.csv`、`actions.csv`、`runs.csv`。C1 另记 `orders.csv`，包含已释放但仍在排队的订单。单次运行与演示组默认另存 `trajectory.csv`。生成的输出和虚拟环境由 Git 忽略。用 `uv run --locked python scripts/export_evidence.py --check` 可核对仓库随附的快照。
 
 ## 协议与计费
 

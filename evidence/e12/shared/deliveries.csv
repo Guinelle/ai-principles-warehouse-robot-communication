@@ -1,0 +1,2 @@
+run_id,case_id,seed,policy,msg_id,receiver,decision_step,sim_time,delivered_step,delivered_at,disposition,dropped_reason,copy
+e12-shared-11,shared,11,share,1,B,0,0.0,1,0.1,protocol,,1

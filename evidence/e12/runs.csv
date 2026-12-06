@@ -1,0 +1,3 @@
+run_id,case_id,seed,policy,completed_orders,transport_complete,observed_s,message_received_s,rerouted_s,order_completed_s,distance_m,sent_packets,sent_bits,collision_steps,safety_pass
+e12-local-only-11,local-only,11,local,1,True,0.0,,4.0,20.5,16.267,0,0,0,True
+e12-shared-11,shared,11,share,1,True,0.0,0.1,2.7,16.8,13.477,1,1192,0,True

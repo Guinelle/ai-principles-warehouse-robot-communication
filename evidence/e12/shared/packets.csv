@@ -1,0 +1,2 @@
+run_id,case_id,seed,policy,decision_step,sim_time,msg_id,type,sender,intended_dest,trigger_reason,delivery_mode,request_id,grant_id,observed_step,payload_bytes,header_bytes
+e12-shared-11,shared,11,share,0,0.0,1,ROAD_BLOCKED,A,B,first_observation,unicast,E12-1,,0,141,8

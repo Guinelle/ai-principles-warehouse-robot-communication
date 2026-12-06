@@ -1,0 +1,1 @@
+run_id,case_id,seed,policy,decision_step,sim_time,msg_id,type,sender,intended_dest,trigger_reason,delivery_mode,request_id,grant_id,observed_step,payload_bytes,header_bytes

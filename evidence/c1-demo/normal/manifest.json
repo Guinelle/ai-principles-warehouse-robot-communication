@@ -1,0 +1,161 @@
+{
+  "run_id": "normal-11-E",
+  "case_id": "normal",
+  "seed": 11,
+  "policy": "E",
+  "mujoco": "3.6.0",
+  "model": "assets/warehouse.xml",
+  "model_sha256": "41a256fa0eecef63449dd2b51b260e530c2102ef7c2231945f54d9525eba4085",
+  "generated_model_sha256": null,
+  "physics_dt_s": 0.01,
+  "decision_dt_s": 0.1,
+  "duration_steps": 280,
+  "reached_steps": 280,
+  "period_steps": 10,
+  "retry_steps": 15,
+  "max_attempts": 16,
+  "order_start_jitter_steps": 0,
+  "agents": {
+    "A": {
+      "start": [
+        -4.1,
+        0.98
+      ],
+      "direction": 1,
+      "approach": [
+        -2.58,
+        0.98
+      ],
+      "route": [
+        [
+          -2.58,
+          0
+        ],
+        [
+          3.7,
+          0
+        ],
+        [
+          3.7,
+          1.45
+        ]
+      ],
+      "start_step": 0
+    },
+    "B": {
+      "start": [
+        4.1,
+        -0.98
+      ],
+      "direction": -1,
+      "approach": [
+        2.58,
+        -0.98
+      ],
+      "route": [
+        [
+          2.58,
+          0
+        ],
+        [
+          -3.7,
+          0
+        ],
+        [
+          -3.7,
+          -1.45
+        ]
+      ],
+      "start_step": 6
+    },
+    "C": {
+      "start": [
+        -4.55,
+        2.45
+      ],
+      "direction": 0,
+      "route": [
+        [
+          4.55,
+          2.45
+        ]
+      ],
+      "start_step": 0
+    }
+  },
+  "fleet": null,
+  "order_plan": {
+    "A": [
+      {
+        "identifier": "order-A",
+        "release_step": 0,
+        "direction": 1,
+        "approach": [
+          -2.58,
+          0.98
+        ],
+        "route": [
+          [
+            -2.58,
+            0
+          ],
+          [
+            3.7,
+            0
+          ],
+          [
+            3.7,
+            1.45
+          ]
+        ]
+      }
+    ],
+    "B": [
+      {
+        "identifier": "order-B",
+        "release_step": 6,
+        "direction": -1,
+        "approach": [
+          2.58,
+          -0.98
+        ],
+        "route": [
+          [
+            2.58,
+            0
+          ],
+          [
+            -3.7,
+            0
+          ],
+          [
+            -3.7,
+            -1.45
+          ]
+        ]
+      }
+    ],
+    "C": [
+      {
+        "identifier": "order-C",
+        "release_step": 0,
+        "direction": 0,
+        "approach": null,
+        "route": [
+          [
+            4.55,
+            2.45
+          ]
+        ]
+      }
+    ]
+  },
+  "link": {
+    "range_m": 7.5,
+    "delay_steps": 1,
+    "header_bytes": 8
+  },
+  "profile": {},
+  "link_rng": "BLAKE2b(seed, sender, receiver, message type, request, per-edge attempt)",
+  "send_accounting": "Once per transmission: 8 * (serialized UTF-8 JSON bytes + fixed header bytes)"
+}

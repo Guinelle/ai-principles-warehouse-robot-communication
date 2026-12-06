@@ -1,0 +1,6 @@
+run_id,case_id,seed,policy,decision_step,sim_time,agent,task_id,request_id,grant_id,event,state_before,state_after,x,y
+e12-shared-11,shared,11,share,0,0.0,A,,,,observed_blockage,observing,observing,1.3,2.45
+e12-shared-11,shared,11,share,1,0.1,B,order-B,,,received_blockage,to_branch,to_branch,-4.62203,2.45
+e12-shared-11,shared,11,share,27,2.7,B,order-B,,,reroute_from_message,to_branch,detour,-2.85996,2.45
+e12-shared-11,shared,11,share,91,9.1,B,order-B,,,blockage_report_expired,detour,detour,1.25429,4.09234
+e12-shared-11,shared,11,share,168,16.8,B,order-B,,,order_completed,detour,delivered,4.63784,2.45023

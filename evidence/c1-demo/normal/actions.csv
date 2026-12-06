@@ -1,0 +1,17 @@
+run_id,case_id,seed,policy,decision_step,sim_time,agent,task_id,request_id,grant_id,event,state_before,state_after,x,y
+normal-11-E,normal,11,E,0,0.0,A,order-A,A-1,,order_started,ready,approach,-4.1,0.98
+normal-11-E,normal,11,E,0,0.0,C,order-C,,,order_started,ready,bypass,-4.55,2.45
+normal-11-E,normal,11,E,6,0.6,B,order-B,B-1,,order_started,ready,approach,4.1,-0.98
+normal-11-E,normal,11,E,25,2.5,A,order-A,A-1,,waiting_at_entry,approach,waiting,-2.59243,0.98
+normal-11-E,normal,11,E,27,2.7,A,order-A,A-1,g1,grant_received,waiting,authorized,-2.5984,0.98
+normal-11-E,normal,11,E,31,3.1,B,order-B,B-1,,waiting_at_entry,approach,waiting,2.59243,-0.98
+normal-11-E,normal,11,E,51,5.1,A,order-A,A-1,g1,entered_c1,authorized,crossing,-2.30852,0.02037
+normal-11-E,normal,11,E,92,9.2,C,order-C,,,order_completed,bypass,delivered,4.53689,2.45
+normal-11-E,normal,11,E,93,9.3,A,order-A,A-1,g1,fully_exited_c1,crossing,departing,2.43162,0.00461
+normal-11-E,normal,11,E,95,9.5,A,order-A,A-1,g1,release_ack_received,departing,departing,2.65848,0.00379
+normal-11-E,normal,11,E,95,9.5,B,order-B,B-1,g2,grant_received,waiting,authorized,2.6015,-0.98
+normal-11-E,normal,11,E,121,12.1,B,order-B,B-1,g2,entered_c1,authorized,crossing,2.30847,-0.01912
+normal-11-E,normal,11,E,138,13.8,A,order-A,A-1,g1,order_completed,departing,delivered,3.69983,1.43932
+normal-11-E,normal,11,E,163,16.3,B,order-B,B-1,g2,fully_exited_c1,crossing,departing,-2.43167,-0.00434
+normal-11-E,normal,11,E,165,16.5,B,order-B,B-1,g2,release_ack_received,departing,departing,-2.65854,-0.00356
+normal-11-E,normal,11,E,208,20.8,B,order-B,B-1,g2,order_completed,departing,delivered,-3.69983,-1.43932
